@@ -1,0 +1,13 @@
+{
+  "background_color": "#ffffff",
+  "dir": "ltr",
+  "display": "standalone",
+  "name": "satranç",
+  "orientation": "any",
+  "scope": "/",
+  "short_name": "satranç",
+  "start_url": "/",
+  "theme_color": "#ffffff",
+  "id": "satranç",
+  "description": "ters satranç"
+}
