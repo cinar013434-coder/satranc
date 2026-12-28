@@ -6,6 +6,7 @@
   "orientation": "any",
   "scope": "/",
   "short_name": "satranc",
+  "description": "Satranç oyunu"
   "start_url": "/",
   "theme_color": "#ffffff"
 }
