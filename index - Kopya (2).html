@@ -1,0 +1,1541 @@
+DOCTYPE html>
+<html lang="tr">
+<head>
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Özel Dizilim Satranç</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap');
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #161512;
+      color: #f5f5f4;
+      margin: 0;
+    }
+    .board-grid {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      grid-template-rows: repeat(8, 1fr);
+      aspect-ratio: 1 / 1;
+      width: 100%;
+      max-width: 580px;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+      border: 3px solid #3a3530;
+    }
+    .sq {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+      cursor: pointer;
+      transition: background-color 0.12s ease;
+    }
+    .sq.light { background-color: #f0d9b5; }
+    .sq.dark  { background-color: #b58863; }
+    .board-grid.theme-green .sq.light { background-color: #ebecd0; }
+    .board-grid.theme-green .sq.dark  { background-color: #779556; }
+
+    .sq.draft-zone {
+      box-shadow: inset 0 0 0 3px rgba(129, 182, 76, 0.85);
+    }
+    .sq.selected {
+      background-color: #f6f669 !important;
+    }
+    .sq.last-move {
+      background-color: rgba(245, 246, 130, 0.52) !important;
+    }
+    .sq.in-check {
+      background: radial-gradient(circle, #ff3b30 15%, rgba(255, 59, 48, 0.25) 75%) !important;
+    }
+    .move-dot {
+      width: 28%;
+      height: 28%;
+      border-radius: 9999px;
+      background-color: rgba(20, 20, 20, 0.28);
+      pointer-events: none;
+      z-index: 5;
+    }
+    .capture-ring {
+      position: absolute;
+      inset: 8%;
+      border-radius: 9999px;
+      border: 5px solid rgba(20, 20, 20, 0.35);
+      pointer-events: none;
+      z-index: 5;
+    }
+    .piece-svg {
+      width: 84%;
+      height: 84%;
+      z-index: 10;
+      filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.35));
+      transition: transform 0.12s ease;
+    }
+    .sq:hover .piece-svg {
+      transform: scale(1.06);
+    }
+    .coord-label {
+      position: absolute;
+      font-size: 10px;
+      font-weight: 800;
+      opacity: 0.72;
+      pointer-events: none;
+    }
+    .coord-rank { top: 3px; left: 4px; }
+    .coord-file { bottom: 2px; right: 4px; }
+    .sq.light .coord-label { color: #8b5a2b; }
+    .sq.dark  .coord-label { color: #f0d9b5; }
+    .board-grid.theme-green .sq.light .coord-label { color: #779556; }
+    .board-grid.theme-green .sq.dark  .coord-label { color: #ebecd0; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Bildirim Kutusu -->
+  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-[#262421] border border-[#81b64c] text-xs font-bold text-white shadow-2xl"></div>
+
+  <!-- ÜST BAR -->
+  <header class="bg-[#262421] border-b border-[#3a3632] px-4 py-3">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div id="header-user" onclick="openProfileModal()" title="Profili düzenlemek için tıkla"
+          class="flex items-center gap-2.5 bg-[#312e2b] hover:bg-[#3c3834] px-3 py-1.5 rounded-xl border border-[#4a4540] cursor-pointer transition">
+          <span id="user-avatar" class="text-xl">♟️</span>
+          <div class="leading-tight">
+            <div id="user-name" class="text-sm font-extrabold text-white">Oyuncu</div>
+            <div class="text-[11px] text-amber-300 font-bold">ELO: <span id="user-elo">400</span> <span id="user-badge" class="ml-1 hidden"></span></div>
+          </div>
+        </div>
+        <div class="hidden sm:block">
+          <h1 class="text-base font-black tracking-tight text-white">Özel Dizilim Satranç</h1>
+          <p class="text-[11px] text-neutral-400">Zıt renk At/Fil/Kale kuralı • 10 Günlük AI Turnuvası</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 flex-wrap">
+        <select id="board-theme-select" onchange="changeBoardTheme(this.value)"
+          class="text-xs px-2.5 py-1.5 rounded-lg bg-[#1b1917] border border-[#45403b] text-neutral-200 font-semibold">
+          <option value="wood">Ahşap Tahta</option>
+          <option value="green">Yeşil / Beyaz</option>
+        </select>
+
+        <select id="match-mode-select" onchange="changeMatchMode(this.value)"
+          class="text-xs px-2.5 py-1.5 rounded-lg bg-[#1b1917] border border-[#45403b] text-neutral-200 font-semibold">
+          <option value="ai">Bot / Turnuva</option>
+          <option value="online">Online (Sohbet Açık)</option>
+        </select>
+
+        <select id="music-track-select" onchange="changeMusicTrack(this.value)"
+          class="text-xs px-2.5 py-1.5 rounded-lg bg-[#1b1917] border border-[#45403b] text-neutral-200 font-semibold">
+          <option value="classic">Klasik Sakin</option>
+          <option value="lofi">Lo-Fi Rahat</option>
+          <option value="focus">Odaklan (Minimal)</option>
+          <option value="epic">Turnuva (Epik)</option>
+          <option value="retro">Retro 8-Bit</option>
+        </select>
+
+        <button type="button" id="music-btn" onclick="toggleMusic()"
+          class="text-xs px-3 py-1.5 rounded-lg bg-[#312e2b] hover:bg-[#3e3a36] border border-[#4b4640] font-bold transition">
+          🎵 Müzik: Açık
+        </button>
+
+        <button type="button" onclick="resignOrExit()"
+          class="text-xs px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 font-bold transition">
+          Terk / Çık
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ANA İÇERİK -->
+  <main class="max-w-7xl w-full mx-auto flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5 p-4 items-start">
+
+    <!-- SOL: TAHTA & SAYAÇLAR -->
+    <section class="lg:col-span-7 flex flex-col items-center gap-2.5 w-full">
+      <!-- Rakip Barı -->
+      <div class="w-full max-w-[580px] flex items-center justify-between bg-[#262421] px-4 py-2.5 rounded-xl border border-[#3a3632]">
+        <div class="flex items-center gap-2.5">
+          <span class="text-xl">🤖</span>
+          <div>
+            <div id="rival-name" class="text-sm font-extrabold text-white">Bot Başlangıç</div>
+            <div id="rival-sub" class="text-[11px] text-neutral-400">250 ELO • AI</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="black-move-clock" class="text-xs font-mono px-2 py-1 rounded bg-[#1a1816] text-amber-300 border border-[#3d3833]">15s</span>
+          <span id="black-clock" class="text-base font-mono font-black px-3 py-1 rounded-lg bg-[#141311] text-white border border-[#443f3a]">05:00</span>
+        </div>
+      </div>
+
+      <!-- Tahta Üstü Materyal Avantajı -->
+      <div id="advantage-bar" class="w-full max-w-[580px] flex items-center justify-between bg-[#1f1d1b] px-4 py-1.5 rounded-xl border border-[#3a3632] text-xs">
+        <span id="advantage-label" class="font-extrabold text-neutral-200">Eşit (0)</span>
+        <span id="advantage-detail" class="text-[11px] text-neutral-400">Beyaz: 0 • Siyah: 0</span>
+      </div>
+
+      <!-- Tahta -->
+      <div id="board" class="board-grid"></div>
+
+      <!-- Oyuncu Barı -->
+      <div class="w-full max-w-[580px] flex items-center justify-between bg-[#262421] px-4 py-2.5 rounded-xl border border-[#3a3632]">
+        <div class="flex items-center gap-2.5">
+          <span id="player-bar-avatar" class="text-xl">♟️</span>
+          <div>
+            <div id="player-bar-name" class="text-sm font-extrabold text-white">Oyuncu</div>
+            <div id="turn-indicator" class="text-[11px] text-[#81b64c] font-bold">Dizilim Sırası</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="white-move-clock" class="text-xs font-mono px-2 py-1 rounded bg-[#1a1816] text-amber-300 border border-[#3d3833]">15s</span>
+          <span id="white-clock" class="text-base font-mono font-black px-3 py-1 rounded-lg bg-[#141311] text-white border border-[#443f3a]">05:00</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- SAĞ: KONTROL PANELİ, SOHBET & 10 GÜNLÜK TURNUVA -->
+    <aside class="lg:col-span-5 flex flex-col gap-4 w-full">
+
+      <!-- Durum & Ayarlar -->
+      <div class="bg-[#262421] border border-[#3a3632] rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <h2 id="phase-title" class="text-base font-black text-white">Özel Dizilim</h2>
+          <span id="phase-badge" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#81b64c]/20 text-[#a3e65c] border border-[#81b64c]/40">
+            5 dk • 15 sn
+          </span>
+        </div>
+        <p id="status-msg" class="text-xs text-neutral-300 leading-relaxed">
+          1. sıraya taşlarını diz. At, Fil ve Kale çiftlerinden biri koyu karedeyse diğeri açık karede olmalıdır.
+        </p>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+          <div>
+            <label class="block text-[10px] font-bold text-neutral-400 uppercase mb-1">Bot Seviyesi</label>
+            <select id="bot-level-select" onchange="changeBotLevel(this.value)"
+              class="w-full text-xs px-2.5 py-2 rounded-lg bg-[#1b1917] border border-[#45403b] text-white font-semibold">
+              <option value="novice">Başlangıç (250)</option>
+              <option value="intermediate">Orta (550)</option>
+              <option value="advanced">İleri (800)</option>
+              <option value="master">Usta (1000)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-neutral-400 uppercase mb-1">Maç Süresi</label>
+            <select id="match-time-select" onchange="changeTimeSettings()"
+              class="w-full text-xs px-2.5 py-2 rounded-lg bg-[#1b1917] border border-[#45403b] text-white font-semibold">
+              <option value="180">3 Dakika</option>
+              <option value="300" selected>5 Dakika</option>
+              <option value="420">7 Dakika</option>
+              <option value="600">10 Dakika</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-neutral-400 uppercase mb-1">Hamle Süresi</label>
+            <select id="move-time-select" onchange="saveMoveTime(this.value)"
+              class="w-full text-xs px-2.5 py-2 rounded-lg bg-[#1b1917] border border-[#45403b] text-white font-semibold">
+              <option value="10">10 Saniye</option>
+              <option value="15" selected>15 Saniye</option>
+              <option value="30">30 Saniye</option>
+              <option value="60">60 Saniye</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- DİZİLİM PANELİ -->
+      <div id="draft-panel" class="bg-[#262421] border border-[#3a3632] rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-extrabold text-white">Taş Havuzu (1. Sıra)</h3>
+          <span id="draft-count" class="text-xs font-bold text-amber-300">0 / 8</span>
+        </div>
+
+        <div id="palette" class="grid grid-cols-5 gap-2"></div>
+
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button type="button" onclick="autoDraftRandom()"
+            class="py-2.5 rounded-xl bg-[#35322e] hover:bg-[#423e39] border border-[#4e4944] text-xs font-extrabold">
+            🎲 Kurallı Rastgele Diz
+          </button>
+          <button type="button" onclick="clearDraft()"
+            class="py-2.5 rounded-xl bg-[#35322e] hover:bg-[#423e39] border border-[#4e4944] text-xs font-extrabold">
+            ↺ Temizle
+          </button>
+        </div>
+
+        <button type="button" id="start-match-btn" onclick="startMatch()" disabled
+          class="w-full py-3 rounded-xl bg-[#81b64c] disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[#91c958] text-[#152009] text-sm font-black transition">
+          Maçı Başlat
+        </button>
+      </div>
+
+      <!-- OYUN PANELİ -->
+      <div id="play-panel" class="hidden bg-[#262421] border border-[#3a3632] rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-extrabold text-white">Hamle Geçmişi</h3>
+          <button type="button" onclick="clearDraft()"
+            class="text-xs px-2.5 py-1 rounded-lg bg-[#35322e] hover:bg-[#44403b] font-bold">
+            Yeni Dizilim
+          </button>
+        </div>
+        <div id="move-list" class="h-36 overflow-y-auto bg-[#1a1816] rounded-xl p-2.5 text-xs font-mono space-y-1 border border-[#34302c]"></div>
+      </div>
+
+      <!-- MAÇ SOHBETİ -->
+      <div class="bg-[#262421] border border-[#3a3632] rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-extrabold text-white">💬 Maç Sohbeti</h3>
+          <span id="chat-status-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-neutral-700/60 text-neutral-300 font-semibold">Bot Modunda Kapalı</span>
+        </div>
+        <div id="chat-messages" class="h-36 overflow-y-auto bg-[#1a1816] rounded-xl p-2.5 text-xs space-y-2 border border-[#34302c]">
+          <div class="text-neutral-400 italic">Sohbet yalnızca Online modda aktiftir.</div>
+        </div>
+        <form onsubmit="sendChatMessage(event)" class="flex gap-2">
+          <input id="chat-input" type="text" maxlength="160" placeholder="Online modda mesaj yaz..."
+            class="flex-1 px-3 py-2 rounded-xl bg-[#181614] border border-[#45403b] text-xs text-white focus:outline-none focus:border-[#81b64c] disabled:opacity-50" />
+          <button type="submit" id="chat-send-btn"
+            class="px-3.5 py-2 rounded-xl bg-[#81b64c] hover:bg-[#91c958] text-[#152009] text-xs font-black transition disabled:opacity-40">
+            Gönder
+          </button>
+        </form>
+      </div>
+
+      <!-- 10 GÜNLÜK AI TURNUVASI -->
+      <div class="bg-[#262421] border border-[#3a3632] rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-extrabold text-amber-300">🏆 10 Günlük AI Turnuvası</h3>
+            <p id="tournament-subtitle" class="text-[11px] text-neutral-400">Final: 1000 ELO Usta AI • Ödül: 10 Gün Tatil</p>
+          </div>
+          <span id="tournament-day-badge" class="text-xs font-black px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-200 border border-amber-400/40">
+            Gün 1/10
+          </span>
+        </div>
+
+        <div id="tournament-stages" class="grid grid-cols-5 gap-1.5 text-[10px]"></div>
+
+        <button type="button" onclick="enterTournamentDraft()"
+          class="w-full py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-extrabold transition">
+          Turnuva Dizilimine Gir
+        </button>
+        <button type="button" onclick="openTournamentPanel()"
+          class="w-full py-2 rounded-xl bg-[#312e2b] hover:bg-[#3d3935] border border-[#4a4540] text-neutral-200 text-xs font-bold transition">
+          🔐 Yönetici Paneli (Turnuva Ayarları)
+        </button>
+        <div id="tournament-badge-box" class="hidden text-center text-xs font-extrabold px-3 py-2 rounded-xl bg-slate-400/15 border border-slate-300/40 text-slate-200"></div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- YÖNETİCİ GİRİŞ (ŞİFRE) MODALI -->
+  <div id="admin-login-modal" class="hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50">
+    <div class="bg-[#262421] border border-[#45403b] rounded-2xl max-w-xs w-full p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-black text-amber-300">🔐 Yönetici Girişi</h3>
+        <button type="button" onclick="closeAdminLoginModal()" class="text-neutral-400 hover:text-white text-sm font-bold">✕</button>
+      </div>
+      <p class="text-[11px] text-neutral-400">Turnuva ayarlarını düzenlemek için yönetici şifresini girin. (Varsayılan: <span class="text-neutral-200 font-mono">admin123</span>)</p>
+      <form onsubmit="submitAdminLogin(event)" class="space-y-3">
+        <div>
+          <label class="block text-[11px] text-neutral-300 font-bold mb-1">Şifre</label>
+          <input id="admin-password-input" type="password" placeholder="Yönetici şifresi..." autocomplete="off"
+            class="w-full px-3 py-2 rounded-xl bg-[#181614] border border-[#45403b] text-xs text-white font-bold focus:outline-none focus:border-amber-400" />
+          <p id="admin-login-error" class="hidden text-[11px] text-rose-400 font-bold mt-1.5">Hatalı şifre! Tekrar deneyin.</p>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="closeAdminLoginModal()"
+            class="py-2 rounded-xl bg-[#35322e] hover:bg-[#44403b] text-white text-xs font-bold">
+            İptal
+          </button>
+          <button type="submit"
+            class="py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#1a1608] text-xs font-black">
+            Giriş Yap
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- TURNUVA AYAR PANELİ MODALI -->
+  <div id="tournament-panel-modal" class="hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50">
+    <div class="bg-[#262421] border border-[#45403b] rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-black text-amber-300">🔐 Yönetici Paneli • Turnuva Ayarları</h3>
+        <button type="button" onclick="closeTournamentPanel()" class="text-neutral-400 hover:text-white text-sm font-bold">✕</button>
+      </div>
+      <p class="text-[11px] text-neutral-400">Koda dokunmadan turnuva sürelerini, ELO puanlarını ve ödül kurallarını buradan değiştirebilirsin.</p>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-[11px] text-neutral-300 font-bold mb-1">Varsayılan Maç Süresi (sn)</label>
+          <input id="tp-match-time" type="number" min="30" max="3600" step="30"
+            class="w-full px-3 py-2 rounded-xl bg-[#181614] border border-[#45403b] text-xs text-white font-bold" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-neutral-300 font-bold mb-1">Varsayılan Hamle Süresi (sn)</label>
+          <input id="tp-move-time" type="number" min="5" max="300" step="5"
+            class="w-full px-3 py-2 rounded-xl bg-[#181614] border border-[#45403b] text-xs text-white font-bold" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-neutral-300 font-bold mb-1">Turnuva Galibiyet +ELO</label>
+          <input id="tp-win-elo" type="number" min="5" max="200" step="5"
+            class="w-full px-3 py-2 rounded-xl bg-[#181614] border border-[#45403b] text-xs text-white font-bold" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-neutral-300 font-bold mb-1">Aktif Gün (1-10)</label>
+          <input id="tp-current-day" type="number" min="1" max="10"
+            class="w-full px-3 py-2 rounded-xl bg-[#181614] border border-[#45403b] text-xs text-white font-bold" />
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-[11px] text-neutral-300 font-bold mb-1.5">Günlük Rakip AI ELO Değerleri</label>
+        <div id="tp-stages-grid" class="grid grid-cols-5 gap-2"></div>
+      </div>
+
+      <div>
+        <label class="block text-[11px] text-neutral-300 font-bold mb-1">Şampiyonluk Ödül Metni</label>
+        <input id="tp-reward-text" type="text" maxlength="60"
+          class="w-full px-3 py-2 rounded-xl bg-[#181614] border border-[#45403b] text-xs text-white font-bold" />
+      </div>
+
+      <div>
+        <label class="block text-[11px] text-neutral-300 font-bold mb-1">Yeni Yönetici Şifresi (Değiştirmek için)</label>
+        <input id="tp-new-password" type="password" placeholder="Boş bırakırsanız mevcut şifre korunur" autocomplete="off"
+          class="w-full px-3 py-2 rounded-xl bg-[#181614] border border-[#45403b] text-xs text-white font-bold" />
+      </div>
+
+      <div class="grid grid-cols-3 gap-2 pt-1">
+        <button type="button" onclick="resetTournamentProgress()"
+          class="py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-xs font-bold">
+          İlerlemeyi Sıfırla
+        </button>
+        <button type="button" onclick="closeTournamentPanel()"
+          class="py-2 rounded-xl bg-[#35322e] hover:bg-[#44403b] text-white text-xs font-bold">
+          İptal
+        </button>
+        <button type="button" onclick="saveTournamentPanel()"
+          class="py-2 rounded-xl bg-[#81b64c] hover:bg-[#91c958] text-[#152009] text-xs font-black">
+          Kaydet
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- OYUN SONU MODALI -->
+  <div id="gameover-modal" class="hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50">
+    <div class="bg-[#262421] border border-[#45403b] rounded-2xl max-w-md w-full p-6 text-center space-y-4 shadow-2xl">
+      <div id="modal-icon" class="text-5xl">🏆</div>
+      <h2 id="modal-title" class="text-2xl font-black text-white">Zafer!</h2>
+      <p id="modal-desc" class="text-sm text-neutral-300"></p>
+      <div id="modal-elo-delta" class="text-sm font-extrabold text-amber-300"></div>
+      <div id="modal-actions" class="grid grid-cols-2 gap-2 pt-2">
+        <button type="button" onclick="closeModalAndRematch()"
+          class="py-2.5 rounded-xl bg-[#81b64c] text-[#152009] font-black text-sm">
+          Tekrar Oyna
+        </button>
+        <button type="button" id="modal-draft-btn" onclick="closeModalAndDraft()"
+          class="py-2.5 rounded-xl bg-[#383430] text-white font-bold text-sm">
+          Dizilime Dön
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PİYON TERFİ MODALI -->
+  <div id="promo-modal" class="hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50">
+    <div class="bg-[#262421] border border-[#45403b] rounded-2xl max-w-xs w-full p-5 text-center space-y-3">
+      <h3 class="text-base font-black text-white">Piyon Terfisi</h3>
+      <p class="text-xs text-neutral-400">Hangi taşa dönüşsün?</p>
+      <div class="grid grid-cols-4 gap-2">
+        <button type="button" onclick="finishPromotion('Q')" class="p-2 rounded-xl bg-[#35322e] hover:bg-[#46413c] flex flex-col items-center gap-1">
+          <span id="promo-Q"></span><span class="text-[10px] font-bold">Vezir</span>
+        </button>
+        <button type="button" onclick="finishPromotion('R')" class="p-2 rounded-xl bg-[#35322e] hover:bg-[#46413c] flex flex-col items-center gap-1">
+          <span id="promo-R"></span><span class="text-[10px] font-bold">Kale</span>
+        </button>
+        <button type="button" onclick="finishPromotion('B')" class="p-2 rounded-xl bg-[#35322e] hover:bg-[#46413c] flex flex-col items-center gap-1">
+          <span id="promo-B"></span><span class="text-[10px] font-bold">Fil</span>
+        </button>
+        <button type="button" onclick="finishPromotion('N')" class="p-2 rounded-xl bg-[#35322e] hover:bg-[#46413c] flex flex-col items-center gap-1">
+          <span id="promo-N"></span><span class="text-[10px] font-bold">At</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PROFİL DÜZENLEME MODALI -->
+  <div id="profile-modal" class="hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50">
+    <div class="bg-[#262421] border border-[#45403b] rounded-2xl max-w-sm w-full p-5 space-y-4">
+      <h3 class="text-base font-black text-white">Profili Düzenle</h3>
+      <div>
+        <label class="block text-xs text-neutral-400 mb-1">Kullanıcı Adı</label>
+        <input id="profile-name-input" type="text" maxlength="18"
+          class="w-full px-3 py-2 rounded-xl bg-[#181614] border border-[#45403b] text-sm text-white font-bold" />
+      </div>
+      <div>
+        <label class="block text-xs text-neutral-400 mb-1">Avatar</label>
+        <div id="avatar-picker" class="grid grid-cols-6 gap-2"></div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" onclick="closeProfileModal()" class="py-2 rounded-xl bg-[#35322e] text-xs font-bold">İptal</button>
+        <button type="button" onclick="saveProfileModal()" class="py-2 rounded-xl bg-[#81b64c] text-[#152009] text-xs font-black">Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Sabitler
+    const STORAGE_KEY = 'custom_chess_state_v1';
+    const TOURNAMENT_TOTAL_DAYS = 10;
+    const PIECE_LIMITS = { R: 2, N: 2, B: 2, Q: 1, K: 1 };
+    const PIECE_VALUES = { P: 100, N: 320, B: 330, R: 500, Q: 900, K: 20000 };
+    const BOT_PROFILES = {
+      novice:       { name: 'Bot Başlangıç', elo: 250,  depth: 1, blunder: 0.45 },
+      intermediate: { name: 'Bot Orta',      elo: 550,  depth: 1, blunder: 0.22 },
+      advanced:     { name: 'Bot İleri',     elo: 800,  depth: 2, blunder: 0.10 },
+      master:       { name: 'Bot Usta',      elo: 1000, depth: 2, blunder: 0.03 }
+    };
+    const TOURNAMENT_STAGES = [
+      { day: 1,  title: 'Gün 1',  elo: 250 },
+      { day: 2,  title: 'Gün 2',  elo: 320 },
+      { day: 3,  title: 'Gün 3',  elo: 400 },
+      { day: 4,  title: 'Gün 4',  elo: 480 },
+      { day: 5,  title: 'Gün 5',  elo: 550 },
+      { day: 6,  title: 'Gün 6',  elo: 640 },
+      { day: 7,  title: 'Gün 7',  elo: 720 },
+      { day: 8,  title: 'Gün 8',  elo: 800 },
+      { day: 9,  title: 'Gün 9',  elo: 900 },
+      { day: 10, title: 'Final',  elo: 1000 }
+    ];
+    const AVATARS = ['♟️', '♞', '♝', '♜', '♛', '♚', '🔥', '⚡', '🏆', '🧠', '🎯', '🦁'];
+
+    // SVG Taşlar (Chess.com Neo / Klasik tarzı)
+    function pieceSVG(code) {
+      if (!code) return '';
+      const isWhite = code[0] === 'w';
+      const type = code[1];
+      const fill = isWhite ? '#f8f8f5' : '#262421';
+      const stroke = isWhite ? '#1e1c1a' : '#11100e';
+      const detail = isWhite ? '#1e1c1a' : '#eceae4';
+      const highlight = isWhite ? 'rgba(255,255,255,0.65)' : 'rgba(255,255,255,0.14)';
+
+      const paths = {
+        P: `
+          <g fill="${fill}" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22.5 9.5c-2.2 0-4 1.8-4 4 0 1 .4 2 1.1 2.7-1.9 1-3.1 2.9-3.1 5.1 0 1.9 1 3.6 2.5 4.6-2.9 1.1-5.5 4.3-6.4 9.1h19.8c-.9-4.8-3.5-8-6.4-9.1 1.5-1 2.5-2.7 2.5-4.6 0-2.2-1.2-4.1-3.1-5.1.7-.7 1.1-1.7 1.1-2.7 0-2.2-1.8-4-4-4z"/>
+            <path d="M11 35h23c.8 0 1.5.7 1.5 1.5S34.8 38 34 38H11c-.8 0-1.5-.7-1.5-1.5S10.2 35 11 35z"/>
+          </g>
+          <path d="M19.8 12.2c.6-1 1.7-1.6 2.9-1.6" fill="none" stroke="${highlight}" stroke-width="1.4" stroke-linecap="round"/>
+        `,
+        R: `
+          <g fill="${fill}" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12.5 10h4v4h3.5v-4h5v4h3.5v-4h4v7l-3.2 2.8V32l2.7 2.5V38h-19v-3.5L15.7 32V19.8L12.5 17v-7z"/>
+            <path d="M11 35.5h23v3H11z"/>
+          </g>
+          <path d="M15.7 19.8h13.6M15.7 32h13.6" fill="none" stroke="${detail}" stroke-width="1.4" stroke-linecap="round"/>
+          <path d="M14.2 12v3.5M22.5 12v2" fill="none" stroke="${highlight}" stroke-width="1.2" stroke-linecap="round"/>
+        `,
+        N: `
+          <g fill="${fill}" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22.5 10c4.8 0 10.5 3.2 10.5 12.2 0 4.2-1.4 8.2-3 12.3H14.5c0-4.2 2.5-6.6 5.2-8.4 1.6-1.1 2.2-2.7 1.6-4.2l-3.2 1.8c-1.4.8-3.1.4-4-1l-1.5-2.1c-.6-.9-.4-2.1.4-2.8l5.3-4.6L17.5 10l3.2 1.5c.6-.9 1.2-1.5 1.8-1.5z"/>
+            <path d="M11.5 34.5h22c.8 0 1.5.7 1.5 1.5v2H10v-2c0-.8.7-1.5 1.5-1.5z"/>
+          </g>
+          <circle cx="20.2" cy="15.2" r="1.15" fill="${detail}"/>
+          <path d="M25.5 12.5c3.2 1.2 5.4 4.3 5.4 9.2" fill="none" stroke="${highlight}" stroke-width="1.3" stroke-linecap="round"/>
+          <path d="M14.5 19.8c.5-.2 1.1-.1 1.5.2" fill="none" stroke="${detail}" stroke-width="1.2" stroke-linecap="round"/>
+        `,
+        B: `
+          <g fill="${fill}" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="22.5" cy="9" r="2.2"/>
+            <path d="M22.5 11.5c-4.4 3.4-7.2 8.2-7.2 13.5 0 3.2 1.3 5.7 3.2 7.2h8c1.9-1.5 3.2-4 3.2-7.2 0-5.3-2.8-10.1-7.2-13.5z"/>
+            <path d="M12.5 34.5c2.8-1.4 6.2-2.2 10-2.2s7.2.8 10 2.2V38h-20v-3.5z"/>
+          </g>
+          <path d="M22.5 17.5v7M19 21h7" fill="none" stroke="${detail}" stroke-width="1.6" stroke-linecap="round"/>
+          <path d="M18.2 26.8c1.3.7 2.8 1 4.3 1s3-.3 4.3-1" fill="none" stroke="${detail}" stroke-width="1.3" stroke-linecap="round"/>
+        `,
+        Q: `
+          <g fill="${fill}" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="9.5" cy="14" r="2"/>
+            <circle cx="15.8" cy="10.2" r="2"/>
+            <circle cx="22.5" cy="8.5" r="2"/>
+            <circle cx="29.2" cy="10.2" r="2"/>
+            <circle cx="35.5" cy="14" r="2"/>
+            <path d="M10.5 15.8l4 13.2h16l4-13.2-6 7.4-2.8-11-3.2 10.6-3.2-10.6-2.8 11-6-7.4z"/>
+            <path d="M13.5 29h18v3.5c0 .9-.6 1.5-1.5 1.5H15c-.9 0-1.5-.6-1.5-1.5V29z"/>
+            <path d="M11.5 34.5h22c.8 0 1.5.7 1.5 1.5v2H10v-2c0-.8.7-1.5 1.5-1.5z"/>
+          </g>
+          <path d="M14.5 31.5h16" fill="none" stroke="${detail}" stroke-width="1.3" stroke-linecap="round"/>
+        `,
+        K: `
+          <g fill="${fill}" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22.5 5.5v6.5M19.5 8.5h6" fill="none" stroke="${stroke}" stroke-width="2.2"/>
+            <path d="M22.5 15.2c-2.6-2.8-7.8-2.6-8.6 2.2-.8 4.4 2.1 8.8 4.1 11.6h9c2-2.8 4.9-7.2 4.1-11.6-.8-4.8-6-5-8.6-2.2z"/>
+            <path d="M20 13.5c0-1.4 1.1-2.5 2.5-2.5s2.5 1.1 2.5 2.5v2.2h-5v-2.2z"/>
+            <path d="M14 29h17v3.5c0 .9-.6 1.5-1.5 1.5h-14c-.9 0-1.5-.6-1.5-1.5V29z"/>
+            <path d="M11.5 34.5h22c.8 0 1.5.7 1.5 1.5v2H10v-2c0-.8.7-1.5 1.5-1.5z"/>
+          </g>
+          <path d="M22.5 15.5V29M15 31.5h15" fill="none" stroke="${detail}" stroke-width="1.3" stroke-linecap="round"/>
+        `
+      };
+
+      return `<svg class="piece-svg" viewBox="0 0 45 45" aria-hidden="true">${paths[type] || ''}</svg>`;
+    }
+
+    // Kalıcı durum
+    const defaultState = {
+      user: { name: 'Oyuncu', avatar: '♟️', elo: 400, badge: '' },
+      theme: 'wood',
+      matchMode: 'ai',
+      botLevel: 'novice',
+      matchTimeSec: 300,
+      moveTimeSec: 15,
+      musicEnabled: true,
+      musicTrack: 'classic',
+      adminPassword: 'admin123',
+      tournament: {
+        currentDay: 1,
+        completedDays: [],
+        winEloBonus: 40,
+        rewardText: '10 Gün Tatil',
+        stageElos: TOURNAMENT_STAGES.map(s => s.elo)
+      }
+    };
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return JSON.parse(JSON.stringify(defaultState));
+        const parsed = JSON.parse(raw);
+        return {
+          ...defaultState,
+          ...parsed,
+          user: { ...defaultState.user, ...(parsed.user || {}) },
+          tournament: { ...defaultState.tournament, ...(parsed.tournament || {}) }
+        };
+      } catch {
+        return JSON.parse(JSON.stringify(defaultState));
+      }
+    }
+
+    let state = loadState();
+    function saveState() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+    }
+
+    // Müzik & Efekt Motoru (5 seçenek)
+    const MusicEngine = (() => {
+      let ctx = null;
+      let timer = null;
+      let step = 0;
+
+      const TRACKS = {
+        classic: {
+          tempo: 520, wave: 'triangle', bassWave: 'sine', vol: 0.022,
+          chords: [
+            [220.0, 261.63, 329.63],
+            [174.61, 220.0, 261.63],
+            [130.81, 196.0, 246.94],
+            [196.0, 246.94, 293.66]
+          ]
+        },
+        lofi: {
+          tempo: 680, wave: 'sine', bassWave: 'triangle', vol: 0.026,
+          chords: [
+            [261.63, 329.63, 392.0, 493.88],
+            [220.0, 261.63, 329.63, 392.0],
+            [174.61, 220.0, 261.63, 329.63],
+            [196.0, 246.94, 293.66, 349.23]
+          ]
+        },
+        focus: {
+          tempo: 850, wave: 'sine', bassWave: 'sine', vol: 0.018,
+          chords: [
+            [293.66, 440.0],
+            [261.63, 392.0],
+            [220.0, 329.63],
+            [246.94, 369.99]
+          ]
+        },
+        epic: {
+          tempo: 400, wave: 'sawtooth', bassWave: 'triangle', vol: 0.012,
+          chords: [
+            [146.83, 220.0, 293.66],
+            [130.81, 196.0, 261.63],
+            [116.54, 174.61, 233.08],
+            [164.81, 246.94, 329.63]
+          ]
+        },
+        retro: {
+          tempo: 280, wave: 'square', bassWave: 'square', vol: 0.012,
+          chords: [
+            [261.63, 329.63, 392.0],
+            [349.23, 440.0, 523.25],
+            [392.0, 493.88, 587.33],
+            [261.63, 392.0, 523.25]
+          ]
+        }
+      };
+
+      function ensureCtx() {
+        if (!ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) ctx = new AC();
+        }
+        if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+      }
+
+      function tone(freq, dur, vol = 0.03, type = 'sine') {
+        if (!state.musicEnabled) return;
+        ensureCtx();
+        if (!ctx) return;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(vol, ctx.currentTime + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + dur + 0.03);
+      }
+
+      function restartLoop() {
+        if (timer) { clearInterval(timer); timer = null; }
+        const t = TRACKS[state.musicTrack] || TRACKS.classic;
+        timer = setInterval(() => {
+          if (!state.musicEnabled) return;
+          const chord = t.chords[Math.floor(step / 4) % t.chords.length];
+          const note = chord[step % chord.length];
+          tone(note, t.tempo / 650, t.vol, t.wave);
+          if (step % 4 === 0) tone(chord[0] / 2, t.tempo / 350, t.vol * 1.1, t.bassWave);
+          step++;
+        }, t.tempo);
+      }
+
+      function playSfx(kind) {
+        if (kind === 'move') tone(420, 0.08, 0.04, 'triangle');
+        else if (kind === 'capture') tone(220, 0.14, 0.055, 'sawtooth');
+        else if (kind === 'check') tone(660, 0.22, 0.05, 'square');
+        else if (kind === 'win') { tone(523, 0.18, 0.05); setTimeout(() => tone(659, 0.25, 0.05), 140); }
+        else if (kind === 'place') tone(340, 0.06, 0.035, 'sine');
+      }
+
+      return { startLoop: restartLoop, restartLoop, playSfx };
+    })();
+
+    // Oyun değişkenleri
+    let board = Array.from({ length: 8 }, () => Array(8).fill(null));
+    let draftRow = Array(8).fill(null);
+    let blackDraftRow = Array(8).fill(null);
+    let selectedPalette = 'R';
+    let phase = 'draft'; // 'draft' | 'play' | 'over'
+    let turn = 'w';
+    let selectedSq = null;
+    let legalTargets = [];
+    let lastMove = null;
+    let moveHistory = [];
+    let isTournamentMatch = false;
+    let whiteClock = state.matchTimeSec;
+    let blackClock = state.matchTimeSec;
+    let whiteMoveClock = state.moveTimeSec;
+    let blackMoveClock = state.moveTimeSec;
+    let clockInterval = null;
+    let pendingPromo = null;
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.add('hidden'), 2600);
+    }
+
+    function formatTime(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const m = Math.floor(s / 60);
+      return `${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+    }
+
+    function isLightSquare(r, c) {
+      return (r + c) % 2 === 0;
+    }
+
+    function isValidDraftPlacement(row, col, pieceType) {
+      if (row[col]) return { ok: false, reason: 'Bu kare zaten dolu!' };
+      const count = row.filter(p => p === pieceType).length;
+      if (count >= PIECE_LIMITS[pieceType]) return { ok: false, reason: `En fazla ${PIECE_LIMITS[pieceType]} adet koyabilirsin.` };
+      if (['N', 'B', 'R'].includes(pieceType) && count === 1) {
+        const existingCol = row.findIndex(p => p === pieceType);
+        const existingLight = existingCol % 2 === 1;
+        const newLight = col % 2 === 1;
+        if (existingLight === newLight) {
+          return { ok: false, reason: 'Zıt renk kuralı! Aynı türün 2. taşı zıt renkli karede olmalı.' };
+        }
+      }
+      return { ok: true };
+    }
+
+    function generateValidRow() {
+      const pieces = ['K', 'Q', 'R', 'R', 'B', 'B', 'N', 'N'];
+      for (let attempt = 0; attempt < 200; attempt++) {
+        const cols = [0, 1, 2, 3, 4, 5, 6, 7].sort(() => Math.random() - 0.5);
+        const row = Array(8).fill(null);
+        let ok = true;
+        for (const p of pieces) {
+          const idx = cols.findIndex(c => c !== -1 && isValidDraftPlacement(row, c, p).ok);
+          if (idx === -1) { ok = false; break; }
+          row[cols[idx]] = p;
+          cols[idx] = -1;
+        }
+        if (ok) return row;
+      }
+      return ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R'];
+    }
+
+    function updateBotDraftPreview() {
+      const used = draftRow.filter(Boolean).length;
+      if (used === 0) {
+        blackDraftRow = Array(8).fill(null);
+        return;
+      }
+      const mirror = draftRow.slice().reverse();
+      const targetRow = Array(8).fill(null);
+      const pool = ['R', 'R', 'N', 'N', 'B', 'B', 'Q', 'K'];
+      let placed = 0;
+      for (let c = 0; c < 8 && placed < used; c++) {
+        const wanted = mirror[c];
+        if (!wanted) continue;
+        const pIdx = pool.indexOf(wanted);
+        if (pIdx !== -1 && isValidDraftPlacement(targetRow, c, wanted).ok) {
+          targetRow[c] = wanted;
+          pool.splice(pIdx, 1);
+          placed++;
+        } else {
+          const altIdx = pool.findIndex(p => isValidDraftPlacement(targetRow, c, p).ok);
+          if (altIdx !== -1) {
+            targetRow[c] = pool[altIdx];
+            pool.splice(altIdx, 1);
+            placed++;
+          }
+        }
+      }
+      blackDraftRow = targetRow;
+    }
+
+    function setupDraftBoard() {
+      board = Array.from({ length: 8 }, () => Array(8).fill(null));
+      for (let c = 0; c < 8; c++) {
+        board[1][c] = 'bP';
+        board[6][c] = 'wP';
+        if (draftRow[c]) board[7][c] = 'w' + draftRow[c];
+        if (blackDraftRow[c]) board[0][c] = 'b' + blackDraftRow[c];
+      }
+    }
+
+    function updateAdvantageBar() {
+      const labelEl = document.getElementById('advantage-label');
+      const detailEl = document.getElementById('advantage-detail');
+      if (!labelEl || !detailEl) return;
+      let wPts = 0, bPts = 0;
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = board[r][c];
+          if (!p || p[1] === 'K') continue;
+          const v = PIECE_VALUES[p[1]] / 100;
+          if (p[0] === 'w') wPts += v; else bPts += v;
+        }
+      }
+      const diff = Math.round((wPts - bPts) * 10) / 10;
+      if (diff > 0) {
+        labelEl.textContent = `Beyaz +${diff} önde`;
+        labelEl.className = 'font-extrabold text-[#a3e65c]';
+      } else if (diff < 0) {
+        labelEl.textContent = `Siyah +${Math.abs(diff)} önde`;
+        labelEl.className = 'font-extrabold text-amber-300';
+      } else {
+        labelEl.textContent = 'Eşit (0)';
+        labelEl.className = 'font-extrabold text-neutral-200';
+      }
+      detailEl.textContent = `Beyaz: ${Math.round(wPts)} • Siyah: ${Math.round(bPts)}`;
+    }
+
+    function renderPalette() {
+      const el = document.getElementById('palette');
+      if (!el) return;
+      const types = ['R', 'N', 'B', 'Q', 'K'];
+      const names = { R: 'Kale', N: 'At', B: 'Fil', Q: 'Vezir', K: 'Şah' };
+      el.innerHTML = types.map(t => {
+        const used = draftRow.filter(p => p === t).length;
+        const left = PIECE_LIMITS[t] - used;
+        const active = selectedPalette === t;
+        return `
+          <button type="button" onclick="selectPalette('${t}')"
+            class="p-1.5 rounded-xl border flex flex-col items-center gap-0.5 transition ${active ? 'bg-[#81b64c]/25 border-[#81b64c]' : 'bg-[#1b1917] border-[#3d3833] hover:bg-[#2c2926]'} ${left === 0 ? 'opacity-40' : ''}">
+            <div class="w-9 h-9">${pieceSVG('w' + t)}</div>
+            <span class="text-[10px] font-bold">${names[t]}</span>
+            <span class="text-[9px] text-amber-300 font-bold">Kalan: ${left}</span>
+          </button>
+        `;
+      }).join('');
+      const total = draftRow.filter(Boolean).length;
+      document.getElementById('draft-count').textContent = `${total} / 8`;
+      document.getElementById('start-match-btn').disabled = total !== 8;
+    }
+
+    function selectPalette(t) {
+      selectedPalette = t;
+      renderPalette();
+    }
+
+    function renderBoard() {
+      const boardEl = document.getElementById('board');
+      if (!boardEl) return;
+      boardEl.classList.toggle('theme-green', state.theme === 'green');
+      const inCheckColor = phase === 'play' && isInCheck(board, turn) ? turn : null;
+
+      let html = '';
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = board[r][c];
+          const light = isLightSquare(r, c);
+          const classes = ['sq', light ? 'light' : 'dark'];
+          if (phase === 'draft' && r === 7 && !draftRow[c]) classes.push('draft-zone');
+          if (selectedSq && selectedSq.r === r && selectedSq.c === c) classes.push('selected');
+          if (lastMove && ((lastMove.fr === r && lastMove.fc === c) || (lastMove.tr === r && lastMove.tc === c))) classes.push('last-move');
+          if (inCheckColor && p === inCheckColor + 'K') classes.push('in-check');
+
+          const isTarget = legalTargets.some(m => m.tr === r && m.tc === c);
+          const marker = isTarget ? (p ? '<div class="capture-ring"></div>' : '<div class="move-dot"></div>') : '';
+          const rankLabel = c === 0 ? `<span class="coord-label coord-rank">${8 - r}</span>` : '';
+          const fileLabel = r === 7 ? `<span class="coord-label coord-file">${'abcdefgh'[c]}</span>` : '';
+
+          html += `<div class="${classes.join(' ')}" onclick="onSquareClick(${r},${c})">${rankLabel}${fileLabel}${p ? pieceSVG(p) : ''}${marker}</div>`;
+        }
+      }
+      boardEl.innerHTML = html;
+      updateAdvantageBar();
+    }
+
+    function onSquareClick(r, c) {
+      if (phase === 'draft') {
+        if (r !== 7) {
+          showToast('Taşlarını en alttaki 1. sıraya yerleştirmelisin.');
+          return;
+        }
+        if (draftRow[c]) {
+          draftRow[c] = null;
+          updateBotDraftPreview();
+          setupDraftBoard();
+          renderPalette();
+          renderBoard();
+          MusicEngine.playSfx('place');
+          return;
+        }
+        const check = isValidDraftPlacement(draftRow, c, selectedPalette);
+        if (!check.ok) {
+          showToast(check.reason);
+          return;
+        }
+        draftRow[c] = selectedPalette;
+        if (draftRow.filter(p => p === selectedPalette).length >= PIECE_LIMITS[selectedPalette]) {
+          const next = ['R', 'N', 'B', 'Q', 'K'].find(t => draftRow.filter(p => p === t).length < PIECE_LIMITS[t]);
+          if (next) selectedPalette = next;
+        }
+        updateBotDraftPreview();
+        setupDraftBoard();
+        renderPalette();
+        renderBoard();
+        MusicEngine.playSfx('place');
+        return;
+      }
+
+      if (phase !== 'play' || turn !== 'w') return;
+
+      const clickedTarget = legalTargets.find(m => m.tr === r && m.tc === c);
+      if (clickedTarget && selectedSq) {
+        executePlayerMove(clickedTarget);
+        return;
+      }
+
+      const p = board[r][c];
+      if (p && p[0] === 'w') {
+        selectedSq = { r, c };
+        legalTargets = getLegalMoves(board, 'w').filter(m => m.fr === r && m.fc === c);
+        renderBoard();
+      } else {
+        selectedSq = null;
+        legalTargets = [];
+        renderBoard();
+      }
+    }
+
+    function autoDraftRandom() {
+      draftRow = generateValidRow();
+      updateBotDraftPreview();
+      setupDraftBoard();
+      renderPalette();
+      renderBoard();
+      showToast('Kurallı rastgele dizilim hazır!');
+    }
+
+    function clearDraft(keepTournament = false) {
+      stopClocks();
+      if (!keepTournament) isTournamentMatch = false;
+      phase = 'draft';
+      turn = 'w';
+      selectedSq = null;
+      legalTargets = [];
+      lastMove = null;
+      moveHistory = [];
+      draftRow = Array(8).fill(null);
+      blackDraftRow = Array(8).fill(null);
+      selectedPalette = 'R';
+      whiteClock = state.matchTimeSec;
+      blackClock = state.matchTimeSec;
+      whiteMoveClock = state.moveTimeSec;
+      blackMoveClock = state.moveTimeSec;
+      setupDraftBoard();
+      document.getElementById('draft-panel').classList.remove('hidden');
+      document.getElementById('play-panel').classList.add('hidden');
+      document.getElementById('move-list').innerHTML = '';
+      renderPalette();
+      renderBoard();
+      updateUI();
+    }
+
+    function enterTournamentDraft() {
+      isTournamentMatch = true;
+      clearDraft(true);
+      const day = state.tournament.currentDay;
+      const elo = state.tournament.stageElos[day - 1] || 1000;
+      document.getElementById('phase-title').textContent = `Turnuva Dizilimi (Gün ${day})`;
+      document.getElementById('rival-name').textContent = day === 10 ? 'Final Usta AI' : `Turnuva AI (Gün ${day})`;
+      document.getElementById('rival-sub').textContent = `${elo} ELO • Turnuva`;
+      showToast(`Gün ${day} turnuva maçı için taşlarını diz!`);
+    }
+
+    function startMatch() {
+      if (draftRow.filter(Boolean).length !== 8) {
+        showToast('Önce 1. sıraya 8 taşın tamamını yerleştir.');
+        return;
+      }
+      if (blackDraftRow.filter(Boolean).length !== 8) {
+        blackDraftRow = generateValidRow();
+      }
+      setupDraftBoard();
+      phase = 'play';
+      turn = 'w';
+      selectedSq = null;
+      legalTargets = [];
+      lastMove = null;
+      moveHistory = [];
+      whiteClock = state.matchTimeSec;
+      blackClock = state.matchTimeSec;
+      whiteMoveClock = state.moveTimeSec;
+      blackMoveClock = state.moveTimeSec;
+      document.getElementById('draft-panel').classList.add('hidden');
+      document.getElementById('play-panel').classList.remove('hidden');
+      document.getElementById('move-list').innerHTML = '';
+      renderBoard();
+      updateUI();
+      startClocks();
+      showToast('Maç başladı! İyi şanslar.');
+    }
+
+    // Satranç Kuralları
+    function inBounds(r, c) { return r >= 0 && r < 8 && c >= 0 && c < 8; }
+
+    function cloneBoard(b) { return b.map(row => row.slice()); }
+
+    function getPseudoMoves(b, color) {
+      const moves = [];
+      const enemy = color === 'w' ? 'b' : 'w';
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = b[r][c];
+          if (!p || p[0] !== color) continue;
+          const t = p[1];
+          if (t === 'P') {
+            const dir = color === 'w' ? -1 : 1;
+            const startRank = color === 'w' ? 6 : 1;
+            if (inBounds(r + dir, c) && !b[r + dir][c]) {
+              moves.push({ fr: r, fc: c, tr: r + dir, tc: c });
+              if (r === startRank && !b[r + 2 * dir][c]) {
+                moves.push({ fr: r, fc: c, tr: r + 2 * dir, tc: c });
+              }
+            }
+            for (const dc of [-1, 1]) {
+              const nr = r + dir, nc = c + dc;
+              if (inBounds(nr, nc) && b[nr][nc] && b[nr][nc][0] === enemy) {
+                moves.push({ fr: r, fc: c, tr: nr, tc: nc });
+              }
+            }
+          } else if (t === 'N') {
+            for (const [dr, dc] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) {
+              const nr = r + dr, nc = c + dc;
+              if (inBounds(nr, nc) && (!b[nr][nc] || b[nr][nc][0] === enemy)) moves.push({ fr: r, fc: c, tr: nr, tc: nc });
+            }
+          } else if (t === 'B' || t === 'R' || t === 'Q') {
+            const dirs = [];
+            if (t === 'B' || t === 'Q') dirs.push([-1,-1],[-1,1],[1,-1],[1,1]);
+            if (t === 'R' || t === 'Q') dirs.push([-1,0],[1,0],[0,-1],[0,1]);
+            for (const [dr, dc] of dirs) {
+              let nr = r + dr, nc = c + dc;
+              while (inBounds(nr, nc)) {
+                if (!b[nr][nc]) moves.push({ fr: r, fc: c, tr: nr, tc: nc });
+                else {
+                  if (b[nr][nc][0] === enemy) moves.push({ fr: r, fc: c, tr: nr, tc: nc });
+                  break;
+                }
+                nr += dr; nc += dc;
+              }
+            }
+          } else if (t === 'K') {
+            for (let dr = -1; dr <= 1; dr++) {
+              for (let dc = -1; dc <= 1; dc++) {
+                if (!dr && !dc) continue;
+                const nr = r + dr, nc = c + dc;
+                if (inBounds(nr, nc) && (!b[nr][nc] || b[nr][nc][0] === enemy)) moves.push({ fr: r, fc: c, tr: nr, tc: nc });
+              }
+            }
+          }
+        }
+      }
+      return moves;
+    }
+
+    function applyMove(b, m, promo = 'Q') {
+      const nb = cloneBoard(b);
+      let piece = nb[m.fr][m.fc];
+      nb[m.fr][m.fc] = null;
+      if (piece[1] === 'P' && (m.tr === 0 || m.tr === 7)) piece = piece[0] + promo;
+      nb[m.tr][m.tc] = piece;
+      return nb;
+    }
+
+    function isInCheck(b, color) {
+      let kr = -1, kc = -1;
+      for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) if (b[r][c] === color + 'K') { kr = r; kc = c; }
+      if (kr === -1) return true;
+      const enemyMoves = getPseudoMoves(b, color === 'w' ? 'b' : 'w');
+      return enemyMoves.some(m => m.tr === kr && m.tc === kc);
+    }
+
+    function getLegalMoves(b, color) {
+      return getPseudoMoves(b, color).filter(m => !isInCheck(applyMove(b, m), color));
+    }
+
+    function recordMove(m, piece, captured) {
+      const f = 'abcdefgh';
+      const note = `${piece[1] === 'P' ? '' : piece[1]}${captured ? 'x' : ''}${f[m.tc]}${8 - m.tr}`;
+      moveHistory.push({ color: piece[0], note });
+      const listEl = document.getElementById('move-list');
+      if (piece[0] === 'w') {
+        const num = Math.ceil(moveHistory.length / 2);
+        const div = document.createElement('div');
+        div.className = 'flex justify-between px-1.5 py-0.5 rounded bg-[#22201d]';
+        div.innerHTML = `<span class="text-neutral-400">${num}.</span><span class="text-white font-bold">${note}</span><span class="text-amber-200 w-12 text-right">...</span>`;
+        listEl.appendChild(div);
+      } else if (listEl.lastElementChild) {
+        listEl.lastElementChild.lastElementChild.textContent = note;
+      }
+      listEl.scrollTop = listEl.scrollHeight;
+    }
+
+    function executePlayerMove(m) {
+      const p = board[m.fr][m.fc];
+      if (p === 'wP' && m.tr === 0) {
+        pendingPromo = m;
+        ['Q', 'R', 'B', 'N'].forEach(t => {
+          document.getElementById('promo-' + t).innerHTML = `<div class="w-9 h-9">${pieceSVG('w' + t)}</div>`;
+        });
+        document.getElementById('promo-modal').classList.remove('hidden');
+        return;
+      }
+      commitMove(m, 'Q');
+    }
+
+    function finishPromotion(promoType) {
+      document.getElementById('promo-modal').classList.add('hidden');
+      if (pendingPromo) {
+        const m = pendingPromo;
+        pendingPromo = null;
+        commitMove(m, promoType);
+      }
+    }
+
+    function commitMove(m, promo = 'Q') {
+      const p = board[m.fr][m.fc];
+      const captured = board[m.tr][m.tc];
+      board = applyMove(board, m, promo);
+      lastMove = m;
+      selectedSq = null;
+      legalTargets = [];
+      recordMove(m, p, captured);
+      if (captured) MusicEngine.playSfx('capture');
+      else MusicEngine.playSfx('move');
+
+      turn = turn === 'w' ? 'b' : 'w';
+      whiteMoveClock = state.moveTimeSec;
+      blackMoveClock = state.moveTimeSec;
+      renderBoard();
+      updateUI();
+
+      const nextMoves = getLegalMoves(board, turn);
+      if (nextMoves.length === 0) {
+        if (isInCheck(board, turn)) {
+          endGame(turn === 'b' ? 'win' : 'loss', turn === 'b' ? 'Şah Mat! Kazandın!' : 'Şah Mat! Kaybettin.');
+        } else {
+          endGame('draw', 'Pat! Oyun berabere bitti.');
+        }
+        return;
+      }
+      if (isInCheck(board, turn)) MusicEngine.playSfx('check');
+
+      if (turn === 'b' && phase === 'play') {
+        setTimeout(makeBotMove, 450);
+      }
+    }
+
+    function evaluateBoard(b) {
+      let score = 0;
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = b[r][c];
+          if (!p) continue;
+          const v = PIECE_VALUES[p[1]] || 0;
+          score += p[0] === 'b' ? v : -v;
+        }
+      }
+      return score;
+    }
+
+    function makeBotMove() {
+      if (phase !== 'play' || turn !== 'b') return;
+      const moves = getLegalMoves(board, 'b');
+      if (!moves.length) return;
+      const profile = BOT_PROFILES[state.botLevel] || BOT_PROFILES.novice;
+      let chosen = moves[Math.floor(Math.random() * moves.length)];
+      if (Math.random() > profile.blunder) {
+        let bestScore = -Infinity;
+        for (const m of moves) {
+          const nb = applyMove(board, m, 'Q');
+          const sc = evaluateBoard(nb) + (Math.random() * 15);
+          if (sc > bestScore) { bestScore = sc; chosen = m; }
+        }
+      }
+      commitMove(chosen, 'Q');
+    }
+
+    function startClocks() {
+      stopClocks();
+      clockInterval = setInterval(() => {
+        if (phase !== 'play') return;
+        if (turn === 'w') {
+          whiteClock--; whiteMoveClock--;
+          if (whiteClock <= 0 || whiteMoveClock <= 0) endGame('loss', 'Süren bitti!');
+        } else {
+          blackClock--; blackMoveClock--;
+          if (blackClock <= 0 || blackMoveClock <= 0) endGame('win', 'Rakibin süresi bitti!');
+        }
+        updateClocksUI();
+      }, 1000);
+    }
+
+    function stopClocks() {
+      if (clockInterval) { clearInterval(clockInterval); clockInterval = null; }
+    }
+
+    function updateClocksUI() {
+      document.getElementById('white-clock').textContent = formatTime(whiteClock);
+      document.getElementById('black-clock').textContent = formatTime(blackClock);
+      document.getElementById('white-move-clock').textContent = `${Math.max(0, whiteMoveClock)}s`;
+      document.getElementById('black-move-clock').textContent = `${Math.max(0, blackMoveClock)}s`;
+    }
+
+    function endGame(result, desc) {
+      phase = 'over';
+      stopClocks();
+      const iconEl = document.getElementById('modal-icon');
+      const titleEl = document.getElementById('modal-title');
+      const descEl = document.getElementById('modal-desc');
+      const eloEl = document.getElementById('modal-elo-delta');
+      let delta = 0;
+
+      if (result === 'win') {
+        MusicEngine.playSfx('win');
+        iconEl.textContent = '🏆';
+        titleEl.textContent = 'Zafer!';
+        delta = isTournamentMatch ? state.tournament.winEloBonus : 25;
+        state.user.elo += delta;
+        if (isTournamentMatch) {
+          const day = state.tournament.currentDay;
+          if (!state.tournament.completedDays.includes(day)) state.tournament.completedDays.push(day);
+          if (day === TOURNAMENT_TOTAL_DAYS) {
+            state.user.badge = '🏆 Şampiyon';
+            desc = `10 Günlük Turnuva Şampiyonu oldun! Ödül: ${state.tournament.rewardText}`;
+          } else {
+            state.tournament.currentDay = Math.min(TOURNAMENT_TOTAL_DAYS, day + 1);
+          }
+        }
+      } else if (result === 'loss') {
+        iconEl.textContent = '😔';
+        titleEl.textContent = 'Mağlubiyet';
+        delta = -15;
+        state.user.elo = Math.max(100, state.user.elo + delta);
+        if (isTournamentMatch && state.tournament.currentDay === TOURNAMENT_TOTAL_DAYS) {
+          state.user.badge = '🥈 Turnuva 2.si Rozeti';
+          desc = 'Finalde kaybettin ama harika bir mücadeleyle Turnuva 2.si Rozeti kazandın!';
+        }
+      } else {
+        iconEl.textContent = '🤝';
+        titleEl.textContent = 'Berabere';
+        delta = 5;
+        state.user.elo += delta;
+      }
+
+      saveState();
+      descEl.textContent = desc;
+      eloEl.textContent = `ELO Değişimi: ${delta >= 0 ? '+' : ''}${delta} (Yeni ELO: ${state.user.elo})`;
+      document.getElementById('gameover-modal').classList.remove('hidden');
+      updateUI();
+    }
+
+    function resignOrExit() {
+      if (phase === 'play') endGame('loss', 'Maçtan çekildin.');
+      else clearDraft();
+    }
+
+    function closeModalAndRematch() {
+      document.getElementById('gameover-modal').classList.add('hidden');
+      if (draftRow.filter(Boolean).length === 8) startMatch();
+      else clearDraft(isTournamentMatch);
+    }
+
+    function closeModalAndDraft() {
+      document.getElementById('gameover-modal').classList.add('hidden');
+      clearDraft();
+    }
+
+    // Ayarlar & UI
+    function updateUI() {
+      document.getElementById('user-avatar').textContent = state.user.avatar;
+      document.getElementById('player-bar-avatar').textContent = state.user.avatar;
+      document.getElementById('user-name').textContent = state.user.name;
+      document.getElementById('player-bar-name').textContent = state.user.name;
+      document.getElementById('user-elo').textContent = state.user.elo;
+
+      const badgeEl = document.getElementById('user-badge');
+      const tBadgeBox = document.getElementById('tournament-badge-box');
+      if (state.user.badge) {
+        badgeEl.textContent = state.user.badge;
+        badgeEl.classList.remove('hidden');
+        tBadgeBox.textContent = `Kazanılan Rozet: ${state.user.badge}`;
+        tBadgeBox.classList.remove('hidden');
+      } else {
+        badgeEl.classList.add('hidden');
+        tBadgeBox.classList.add('hidden');
+      }
+
+      document.getElementById('board-theme-select').value = state.theme;
+      document.getElementById('match-mode-select').value = state.matchMode;
+      document.getElementById('bot-level-select').value = state.botLevel;
+      document.getElementById('match-time-select').value = String(state.matchTimeSec);
+      document.getElementById('move-time-select').value = String(state.moveTimeSec);
+      document.getElementById('music-track-select').value = state.musicTrack || 'classic';
+      document.getElementById('music-btn').textContent = state.musicEnabled ? '🎵 Müzik: Açık' : '🔇 Müzik: Kapalı';
+      document.getElementById('phase-badge').textContent = `${Math.round(state.matchTimeSec / 60)} dk • ${state.moveTimeSec} sn`;
+      document.getElementById('turn-indicator').textContent = phase === 'draft' ? 'Dizilim Sırası' : (turn === 'w' ? 'Hamle Sırası: Sen' : 'Rakip düşünüyor...');
+
+      if (!isTournamentMatch) {
+        const bp = BOT_PROFILES[state.botLevel] || BOT_PROFILES.novice;
+        document.getElementById('rival-name').textContent = state.matchMode === 'online' ? 'Online Rakip' : bp.name;
+        document.getElementById('rival-sub').textContent = state.matchMode === 'online' ? 'Canlı Eşleşme • Sohbet Açık' : `${bp.elo} ELO • AI`;
+        document.getElementById('phase-title').textContent = phase === 'draft' ? 'Özel Dizilim' : 'Maç Sürüyor';
+      }
+
+      document.getElementById('tournament-day-badge').textContent = `Gün ${state.tournament.currentDay}/${TOURNAMENT_TOTAL_DAYS}`;
+      document.getElementById('tournament-subtitle').textContent = `Final: ${state.tournament.stageElos[9] || 1000} ELO Usta AI • Ödül: ${state.tournament.rewardText}`;
+      const stEl = document.getElementById('tournament-stages');
+      stEl.innerHTML = TOURNAMENT_STAGES.map((s, idx) => {
+        const done = state.tournament.completedDays.includes(s.day);
+        const cur = state.tournament.currentDay === s.day;
+        const elo = state.tournament.stageElos[idx] || s.elo;
+        return `<div class="p-1.5 rounded-lg text-center border font-bold ${done ? 'bg-[#81b64c]/25 border-[#81b64c] text-[#a3e65c]' : cur ? 'bg-amber-500/25 border-amber-400 text-amber-200' : 'bg-[#1b1917] border-[#3a3632] text-neutral-400'}">
+          <div>${s.day === 10 ? 'Final' : 'G' + s.day}</div>
+          <div class="text-[9px] opacity-80">${elo}</div>
+        </div>`;
+      }).join('');
+
+      updateClocksUI();
+      updateChatAvailability();
+    }
+
+    function changeBoardTheme(val) { state.theme = val; saveState(); renderBoard(); }
+    function changeMatchMode(val) { state.matchMode = val; saveState(); updateUI(); }
+    function changeBotLevel(val) { state.botLevel = val; saveState(); updateUI(); }
+    function changeTimeSettings() {
+      state.matchTimeSec = parseInt(document.getElementById('match-time-select').value, 10) || 300;
+      if (phase === 'draft') { whiteClock = state.matchTimeSec; blackClock = state.matchTimeSec; }
+      saveState(); updateUI();
+    }
+    function saveMoveTime(val) {
+      state.moveTimeSec = parseInt(val, 10) || 15;
+      if (phase === 'draft') { whiteMoveClock = state.moveTimeSec; blackMoveClock = state.moveTimeSec; }
+      saveState(); updateUI();
+    }
+    function toggleMusic() {
+      state.musicEnabled = !state.musicEnabled;
+      saveState();
+      if (state.musicEnabled) MusicEngine.restartLoop();
+      updateUI();
+    }
+    function changeMusicTrack(val) {
+      state.musicTrack = val;
+      saveState();
+      MusicEngine.restartLoop();
+      showToast('Müzik değiştirildi.');
+    }
+
+    // Sohbet (Sadece Online modda aktif)
+    function updateChatAvailability() {
+      const isOnline = state.matchMode === 'online';
+      const input = document.getElementById('chat-input');
+      const btn = document.getElementById('chat-send-btn');
+      const badge = document.getElementById('chat-status-badge');
+      if (!input || !btn || !badge) return;
+      input.disabled = !isOnline;
+      btn.disabled = !isOnline;
+      input.placeholder = isOnline ? 'Mesaj yaz...' : 'Online modda aktif...';
+      badge.textContent = isOnline ? 'Online • Açık' : 'Bot Modunda Kapalı';
+      badge.className = isOnline
+        ? 'text-[10px] px-2 py-0.5 rounded-full bg-[#81b64c]/20 text-[#a3e65c] font-semibold'
+        : 'text-[10px] px-2 py-0.5 rounded-full bg-neutral-700/60 text-neutral-300 font-semibold';
+    }
+
+    function sendChatMessage(e) {
+      e.preventDefault();
+      if (state.matchMode !== 'online') {
+        showToast('Sohbet yalnızca Online modda aktiftir.');
+        return;
+      }
+      const input = document.getElementById('chat-input');
+      const text = input.value.trim();
+      if (!text) return;
+      const box = document.getElementById('chat-messages');
+      const div = document.createElement('div');
+      div.className = 'text-neutral-200';
+      div.innerHTML = `<span class="font-extrabold text-[#a3e65c]">${state.user.name}:</span> ${text.replace(/</g, '&lt;')}`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+      input.value = '';
+    }
+
+    // Yönetici Girişi & Turnuva Ayar Paneli
+    function openTournamentPanel() {
+      document.getElementById('admin-password-input').value = '';
+      document.getElementById('admin-login-error').classList.add('hidden');
+      document.getElementById('admin-login-modal').classList.remove('hidden');
+    }
+    function closeAdminLoginModal() {
+      document.getElementById('admin-login-modal').classList.add('hidden');
+    }
+    function submitAdminLogin(e) {
+      e.preventDefault();
+      const entered = document.getElementById('admin-password-input').value;
+      if (entered !== (state.adminPassword || 'admin123')) {
+        document.getElementById('admin-login-error').classList.remove('hidden');
+        return;
+      }
+      closeAdminLoginModal();
+      document.getElementById('tp-match-time').value = state.matchTimeSec;
+      document.getElementById('tp-move-time').value = state.moveTimeSec;
+      document.getElementById('tp-win-elo').value = state.tournament.winEloBonus;
+      document.getElementById('tp-current-day').value = state.tournament.currentDay;
+      document.getElementById('tp-reward-text').value = state.tournament.rewardText;
+      document.getElementById('tp-new-password').value = '';
+      document.getElementById('tp-stages-grid').innerHTML = state.tournament.stageElos.map((elo, i) => `
+        <div class="bg-[#181614] p-1.5 rounded-lg border border-[#3d3833] text-center">
+          <label class="block text-[9px] text-neutral-400 font-bold mb-0.5">Gün ${i + 1}</label>
+          <input data-stage-idx="${i}" type="number" min="100" max="3000" value="${elo}"
+            class="tp-stage-input w-full text-center text-[11px] font-bold bg-[#262421] text-white rounded py-1 border border-[#45403b]" />
+        </div>
+      `).join('');
+      document.getElementById('tournament-panel-modal').classList.remove('hidden');
+    }
+    function closeTournamentPanel() {
+      document.getElementById('tournament-panel-modal').classList.add('hidden');
+    }
+    function saveTournamentPanel() {
+      state.matchTimeSec = Math.max(30, parseInt(document.getElementById('tp-match-time').value, 10) || 300);
+      state.moveTimeSec = Math.max(5, parseInt(document.getElementById('tp-move-time').value, 10) || 15);
+      state.tournament.winEloBonus = Math.max(5, parseInt(document.getElementById('tp-win-elo').value, 10) || 40);
+      state.tournament.currentDay = Math.min(10, Math.max(1, parseInt(document.getElementById('tp-current-day').value, 10) || 1));
+      state.tournament.rewardText = document.getElementById('tp-reward-text').value.trim() || '10 Gün Tatil';
+      document.querySelectorAll('.tp-stage-input').forEach(inp => {
+        const idx = parseInt(inp.getAttribute('data-stage-idx'), 10);
+        state.tournament.stageElos[idx] = Math.max(100, parseInt(inp.value, 10) || 500);
+      });
+      const newPass = document.getElementById('tp-new-password').value.trim();
+      if (newPass) state.adminPassword = newPass;
+      saveState();
+      closeTournamentPanel();
+      updateUI();
+      showToast('Turnuva ayarları kaydedildi!');
+    }
+    function resetTournamentProgress() {
+      state.tournament.currentDay = 1;
+      state.tournament.completedDays = [];
+      state.user.badge = '';
+      saveState();
+      closeTournamentPanel();
+      updateUI();
+      showToast('Turnuva ilerlemesi sıfırlandı.');
+    }
+
+    // Profil Modalı
+    let tempAvatar = state.user.avatar;
+    function openProfileModal() {
+      tempAvatar = state.user.avatar;
+      document.getElementById('profile-name-input').value = state.user.name;
+      const picker = document.getElementById('avatar-picker');
+      picker.innerHTML = AVATARS.map(av => `
+        <button type="button" data-av="${av}" onclick="pickAvatar('${av}')"
+          class="av-btn p-2 rounded-xl border border-[#45403b] text-xl transition ${av === tempAvatar ? 'bg-[#81b64c]/30 border-[#81b64c]' : 'bg-[#181614] hover:bg-[#35322e]'}">${av}</button>
+      `).join('');
+      document.getElementById('profile-modal').classList.remove('hidden');
+    }
+    function pickAvatar(av) {
+      tempAvatar = av;
+      document.querySelectorAll('.av-btn').forEach(b => {
+        const active = b.getAttribute('data-av') === av;
+        b.classList.toggle('bg-[#81b64c]/30', active);
+        b.classList.toggle('border-[#81b64c]', active);
+      });
+    }
+    function closeProfileModal() { document.getElementById('profile-modal').classList.add('hidden'); }
+    function saveProfileModal() {
+      const name = document.getElementById('profile-name-input').value.trim();
+      if (name) state.user.name = name;
+      state.user.avatar = tempAvatar;
+      saveState();
+      closeProfileModal();
+      updateUI();
+      showToast('Profil güncellendi!');
+    }
+
+    // Başlat
+    setupDraftBoard();
+    renderPalette();
+    renderBoard();
+    updateUI();
+    MusicEngine.startLoop();
+  </script>
+</body>
+</html>
